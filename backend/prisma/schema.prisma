@@ -1,0 +1,405 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+  TEAM_OWNER
+  TEAM_MEMBER
+}
+
+model User {
+  id                    String    @id @default(cuid())
+  email                 String    @unique
+  password              String
+  name                  String?
+  role                  Role      @default(USER)
+  isVerified            Boolean   @default(false)
+  passwordResetToken    String?   @unique
+  passwordResetExpires  DateTime?
+  verificationToken     String?   @unique
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  repositories          Repository[]
+  reviews               Review[]
+  aiDetections          AIDetection[]
+  securityReports       SecurityReport[]
+  refreshTokens         RefreshToken[]
+  githubToken           GitHubToken?
+  teams                 TeamMember[]
+  notifications         Notification[]
+  subscription          Subscription?
+  exports               Export[]
+}
+
+model Team {
+  id            String       @id @default(cuid())
+  name          String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  members       TeamMember[]
+  invites       TeamInvite[]
+  repositories  Repository[] @relation("TeamRepositories")
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      TeamRole @default(MEMBER)
+  createdAt DateTime @default(now())
+
+  @@unique([teamId, userId])
+}
+
+model TeamInvite {
+  id        String   @id @default(cuid())
+  email     String
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role      TeamRole @default(MEMBER)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  link      String?
+  data      Json?
+  createdAt DateTime         @default(now())
+
+  @@index([userId])
+}
+
+model Subscription {
+  id           String             @id @default(cuid())
+  userId       String             @unique
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan   @default(FREE)
+  status       SubscriptionStatus @default(ACTIVE)
+  polarId      String?            @unique
+  currentPeriodEnd DateTime?
+  reviewsUsed  Int                @default(0)
+  reposUsed    Int                @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+}
+
+model Export {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         String      // PDF, CSV
+  target       String      // REVIEW, ANALYTICS, SECURITY
+  targetId     String?
+  fileUrl      String?
+  status       ExportStatus @default(PENDING)
+  createdAt    DateTime    @default(now())
+
+  @@index([userId])
+}
+
+model CodeChunk {
+  id           String     @id @default(cuid())
+  fileId       String
+  file         File       @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  content      String
+  vectorId     String?    // External ID in Pinecone
+  createdAt    DateTime   @default(now())
+
+  @@index([fileId])
+}
+
+enum ExportStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum NotificationType {
+  REVIEW_COMPLETED
+  SECURITY_ALERT
+  TEAM_INVITE
+  SUBSCRIPTION_UPDATE
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+}
+
+model GitHubToken {
+  id           String   @id @default(cuid())
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime?
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Repository {
+  id              String         @id @default(cuid())
+  name            String
+  description     String?
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  teamId          String?
+  team            Team?          @relation("TeamRepositories", fields: [teamId], references: [id])
+  visibility      Visibility     @default(PRIVATE)
+  source          RepoSource     @default(UPLOAD)
+  githubUrl       String?
+  githubId        Int?
+  owner           String?
+  mainLanguage    String?
+  size            Int            @default(0)
+  stars           Int            @default(0)
+  forks           Int            @default(0)
+  tags            String[]
+  webhookSecret   String?
+  isSynced        Boolean        @default(false)
+  lastSyncedAt    DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  files           File[]
+  syncs           RepoSync[]
+  reviews         Review[]
+  aiDetections    AIDetection[]
+  securityReports SecurityReport[]
+  pullRequests    PullRequest[]
+
+  @@index([userId])
+  @@index([name])
+}
+
+model PullRequest {
+  id            String   @id @default(cuid())
+  githubId      Int      @unique
+  number        Int
+  title         String
+  state         String
+  headSha       String
+  branch        String
+  repositoryId  String
+  repository    Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  reviews       Review[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([repositoryId])
+}
+
+model AIDetection {
+  id              String      @id @default(cuid())
+  userId          String
+  user            User        @relation(fields: [userId], references: [id])
+  repositoryId    String?
+  repository      Repository? @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  overallScore    Float
+  humanPercentage Float
+  aiPercentage    Float
+  classification  String
+  summary         String?
+  sections        Json?       // Array of highlighted sections
+  createdAt       DateTime    @default(now())
+
+  @@index([userId])
+}
+
+model SecurityReport {
+  id              String          @id @default(cuid())
+  userId          String
+  user            User            @relation(fields: [userId], references: [id])
+  repositoryId    String?
+  repository      Repository?     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  overallScore    Float           @default(0)
+  summary         String?
+  status          ReviewStatus    @default(COMPLETED)
+  createdAt       DateTime        @default(now())
+  issues          SecurityIssue[]
+
+  @@index([userId])
+}
+
+model SecurityIssue {
+  id              String         @id @default(cuid())
+  reportId        String
+  report          SecurityReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  title           String
+  description     String
+  severity        Severity       @default(MEDIUM)
+  filePath        String?
+  line            Int?
+  codeSnippet     String?
+  recommendation  String?
+  createdAt       DateTime       @default(now())
+
+  @@index([reportId])
+}
+
+model Review {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+  repositoryId    String?
+  repository      Repository?    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequestId   String?
+  pullRequest     PullRequest?   @relation(fields: [pullRequestId], references: [id])
+  mode            ReviewMode     @default(PRODUCTION)
+  summary         String?
+  walkthrough     String?
+  timeComplexity  String?
+  spaceComplexity String?
+  verdict         String?
+  strengths       String[]
+  weaknesses      String[]
+  
+  // Scores
+  overallScore    Float          @default(0)
+  qualityScore    Float          @default(0)
+  readabilityScore Float         @default(0)
+  securityScore   Float          @default(0)
+  maintainabilityScore Float     @default(0)
+  bugProbability  Float          @default(0)
+  
+  status          ReviewStatus   @default(PENDING)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  
+  issues          ReviewIssue[]
+  
+  @@index([userId])
+  @@index([repositoryId])
+}
+
+model ReviewIssue {
+  id              String         @id @default(cuid())
+  reviewId        String
+  review          Review         @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  filePath        String?
+  line            Int?
+  column          Int?
+  message         String
+  severity        Severity       @default(MEDIUM)
+  type            IssueType      @default(CODE_SMELL)
+  suggestedFix    String?
+  originalCode    String?
+  correctedCode   String?
+  
+  createdAt       DateTime       @default(now())
+  
+  @@index([reviewId])
+}
+
+enum ReviewMode {
+  STUDENT
+  INTERVIEW
+  STARTUP
+  PRODUCTION
+  ENTERPRISE
+}
+
+enum ReviewStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueType {
+  BUG
+  SECURITY
+  CODE_SMELL
+  PERFORMANCE
+  NAMING
+  DOCUMENTATION
+  COMPLEXITY
+}
+
+enum Visibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum RepoSource {
+  UPLOAD
+  GITHUB
+}
+
+model File {
+  id            String     @id @default(cuid())
+  path          String
+  name          String
+  content       String?
+  language      String?
+  size          Int
+  repositoryId  String
+  repository    Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  chunks        CodeChunk[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([repositoryId])
+  @@index([path])
+}
+
+model RepoSync {
+  id            String     @id @default(cuid())
+  status        SyncStatus
+  message       String?
+  repositoryId  String
+  repository    Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdAt     DateTime   @default(now())
+}
+
+enum SyncStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revoked   Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}

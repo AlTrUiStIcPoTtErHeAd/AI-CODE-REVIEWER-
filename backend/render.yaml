@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: codesage-ai-backend
+    env: node
+    plan: starter
+    buildCommand: npm install && npx prisma generate && npm run build
+    startCommand: npm run start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - fromDatabase:
+          name: codesage-db
+          property: connectionString
+      - fromService:
+          name: codesage-redis
+          property: connectionString
+
+databases:
+  - name: codesage-db
+    plan: starter
+
+redis:
+  - name: codesage-redis
+    plan: starter
